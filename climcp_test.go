@@ -8,7 +8,7 @@ import (
 
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
-	"github.com/urfave/cli/v2"
+	"github.com/urfave/cli/v3"
 )
 
 // inputSchema is a test helper that extracts the *jsonschema.Schema from a tool.
@@ -94,13 +94,12 @@ func TestCommandToTool_AllFlagTypes(t *testing.T) {
 			&cli.Int64Flag{Name: "i64", Usage: "an int64"},
 			&cli.UintFlag{Name: "u", Usage: "a uint"},
 			&cli.Uint64Flag{Name: "u64", Usage: "a uint64"},
-			&cli.Float64Flag{Name: "f", Usage: "a float"},
+			&cli.FloatFlag{Name: "f", Usage: "a float"},
 			&cli.BoolFlag{Name: "b", Usage: "a bool"},
-			&cli.PathFlag{Name: "p", Usage: "a path"},
 			&cli.DurationFlag{Name: "d", Usage: "a duration"},
 			&cli.StringSliceFlag{Name: "ss", Usage: "string slice"},
 			&cli.IntSliceFlag{Name: "is", Usage: "int slice"},
-			&cli.Float64SliceFlag{Name: "fs", Usage: "float slice"},
+			&cli.FloatSliceFlag{Name: "fs", Usage: "float slice"},
 		},
 	}
 
@@ -115,7 +114,6 @@ func TestCommandToTool_AllFlagTypes(t *testing.T) {
 		"u64": "integer",
 		"f":   "number",
 		"b":   "boolean",
-		"p":   "string",
 		"d":   "string",
 		"ss":  "array",
 		"is":  "array",
@@ -140,7 +138,7 @@ func TestCommandToTool_ArrayItemTypes(t *testing.T) {
 		Flags: []cli.Flag{
 			&cli.StringSliceFlag{Name: "tags"},
 			&cli.IntSliceFlag{Name: "ids"},
-			&cli.Float64SliceFlag{Name: "scores"},
+			&cli.FloatSliceFlag{Name: "scores"},
 		},
 	}
 
@@ -197,8 +195,8 @@ func TestCommandToToolHandler(t *testing.T) {
 		Flags: []cli.Flag{
 			&cli.StringFlag{Name: "message", Usage: "The message", Required: true},
 		},
-		Action: func(cCtx *cli.Context) error {
-			captured = cCtx.String("message")
+		Action: func(ctx context.Context, cmd *cli.Command) error {
+			captured = cmd.String("message")
 			return nil
 		},
 	}
@@ -231,8 +229,8 @@ func TestCommandToToolHandler_BoolFlag(t *testing.T) {
 		Flags: []cli.Flag{
 			&cli.BoolFlag{Name: "verbose", Usage: "Enable verbose mode"},
 		},
-		Action: func(cCtx *cli.Context) error {
-			verbose = cCtx.Bool("verbose")
+		Action: func(ctx context.Context, cmd *cli.Command) error {
+			verbose = cmd.Bool("verbose")
 			return nil
 		},
 	}
@@ -265,8 +263,8 @@ func TestCommandToToolHandler_IntFlag(t *testing.T) {
 		Flags: []cli.Flag{
 			&cli.IntFlag{Name: "count", Usage: "Repetitions"},
 		},
-		Action: func(cCtx *cli.Context) error {
-			count = cCtx.Int("count")
+		Action: func(ctx context.Context, cmd *cli.Command) error {
+			count = cmd.Int("count")
 			return nil
 		},
 	}
@@ -299,8 +297,8 @@ func TestCommandToToolHandler_SliceFlag(t *testing.T) {
 		Flags: []cli.Flag{
 			&cli.StringSliceFlag{Name: "tag", Usage: "Tags to apply"},
 		},
-		Action: func(cCtx *cli.Context) error {
-			tags = cCtx.StringSlice("tag")
+		Action: func(ctx context.Context, cmd *cli.Command) error {
+			tags = cmd.StringSlice("tag")
 			return nil
 		},
 	}
@@ -329,7 +327,7 @@ func TestCommandToToolHandler_SliceFlag(t *testing.T) {
 func TestCommandToToolHandler_ActionError(t *testing.T) {
 	cmd := &cli.Command{
 		Name: "fail",
-		Action: func(cCtx *cli.Context) error {
+		Action: func(ctx context.Context, cmd *cli.Command) error {
 			return fmt.Errorf("something went wrong")
 		},
 	}
@@ -360,9 +358,9 @@ func TestCommandToToolHandlerWithResult(t *testing.T) {
 		},
 	}
 
-	action := func(ctx context.Context, cCtx *cli.Context) (string, error) {
-		x := cCtx.Int("x")
-		y := cCtx.Int("y")
+	action := func(ctx context.Context, cmd *cli.Command) (string, error) {
+		x := cmd.Int("x")
+		y := cmd.Int("y")
 		return fmt.Sprintf("%d", x+y), nil
 	}
 
@@ -398,7 +396,7 @@ func TestAddCommandTool(t *testing.T) {
 	cmd := &cli.Command{
 		Name:  "ping",
 		Usage: "Ping the server",
-		Action: func(cCtx *cli.Context) error {
+		Action: func(ctx context.Context, cmd *cli.Command) error {
 			return nil
 		},
 	}

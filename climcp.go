@@ -9,7 +9,7 @@ import (
 
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
-	"github.com/urfave/cli/v2"
+	"github.com/urfave/cli/v3"
 )
 
 // CommandToTool converts a [cli.Command] into an [mcp.Tool] with an
@@ -35,7 +35,7 @@ func CommandToToolHandler(cmd *cli.Command) mcp.ToolHandler {
 			return errorResult(fmt.Sprintf("invalid arguments: %v", err)), nil
 		}
 
-		app := &cli.App{
+		runner := &cli.Command{
 			Name:   cmd.Name,
 			Flags:  cmd.Flags,
 			Action: cmd.Action,
@@ -44,7 +44,7 @@ func CommandToToolHandler(cmd *cli.Command) mcp.ToolHandler {
 		// Build os-style args: [appname, --flag1, val1, ...]
 		osArgs := append([]string{cmd.Name}, args...)
 
-		if err := app.RunContext(ctx, osArgs); err != nil {
+		if err := runner.Run(ctx, osArgs); err != nil {
 			return errorResult(err.Error()), nil
 		}
 
@@ -58,7 +58,7 @@ func CommandToToolHandler(cmd *cli.Command) mcp.ToolHandler {
 
 // ActionHandlerFunc is the signature for a custom action that receives typed
 // arguments extracted from the MCP request and returns a result string.
-type ActionHandlerFunc func(ctx context.Context, cCtx *cli.Context) (string, error)
+type ActionHandlerFunc func(ctx context.Context, cmd *cli.Command) (string, error)
 
 // CommandToToolHandlerWithResult is like [CommandToToolHandler] but uses
 // an [ActionHandlerFunc] that returns text output to be sent back via the
@@ -71,11 +71,11 @@ func CommandToToolHandlerWithResult(cmd *cli.Command, action ActionHandlerFunc) 
 		}
 
 		var result string
-		app := &cli.App{
+		runner := &cli.Command{
 			Name:  cmd.Name,
 			Flags: cmd.Flags,
-			Action: func(cCtx *cli.Context) error {
-				res, err := action(ctx, cCtx)
+			Action: func(ctx context.Context, c *cli.Command) error {
+				res, err := action(ctx, c)
 				if err != nil {
 					return err
 				}
@@ -85,7 +85,7 @@ func CommandToToolHandlerWithResult(cmd *cli.Command, action ActionHandlerFunc) 
 		}
 
 		osArgs := append([]string{cmd.Name}, args...)
-		if err := app.RunContext(ctx, osArgs); err != nil {
+		if err := runner.Run(ctx, osArgs); err != nil {
 			return errorResult(err.Error()), nil
 		}
 
@@ -194,7 +194,7 @@ func flagToProperty(f cli.Flag) *jsonschema.Schema {
 			Description: ft.Usage,
 			Default:     defaultJSON(ft.Value),
 		}
-	case *cli.Float64Flag:
+	case *cli.FloatFlag: // FloatFlag and Float64Flag are the same type in v3
 		return &jsonschema.Schema{
 			Type:        "number",
 			Description: ft.Usage,
@@ -203,12 +203,6 @@ func flagToProperty(f cli.Flag) *jsonschema.Schema {
 		return &jsonschema.Schema{
 			Type:        "boolean",
 			Description: ft.Usage,
-		}
-	case *cli.PathFlag:
-		return &jsonschema.Schema{
-			Type:        "string",
-			Description: ft.Usage,
-			Default:     defaultJSON(ft.Value),
 		}
 	case *cli.DurationFlag:
 		return &jsonschema.Schema{
@@ -233,7 +227,7 @@ func flagToProperty(f cli.Flag) *jsonschema.Schema {
 			Description: ft.Usage,
 			Items:       &jsonschema.Schema{Type: "integer"},
 		}
-	case *cli.Float64SliceFlag:
+	case *cli.FloatSliceFlag: // FloatSliceFlag and Float64SliceFlag are the same type in v3
 		return &jsonschema.Schema{
 			Type:        "array",
 			Description: ft.Usage,
@@ -328,6 +322,18 @@ func makeFlagMap(flags []cli.Flag) map[string]cli.Flag {
 	return m
 }
 
+// isSliceFlag reports whether f is one of the slice flag types.
+func isSliceFlag(f cli.Flag) bool {
+	switch f.(type) {
+	case *cli.StringSliceFlag, *cli.IntSliceFlag, *cli.Int64SliceFlag,
+		*cli.FloatSliceFlag, // Float64SliceFlag is the same type
+		*cli.UintSliceFlag, *cli.Uint64SliceFlag:
+		return true
+	default:
+		return false
+	}
+}
+
 // jsonValueToStrings converts a JSON value into string arguments appropriate
 // for the given flag type.
 func jsonValueToStrings(f cli.Flag, raw json.RawMessage) ([]string, error) {
@@ -342,23 +348,24 @@ func jsonValueToStrings(f cli.Flag, raw json.RawMessage) ([]string, error) {
 		}
 		return []string{"false"}, nil
 
-	case *cli.StringSliceFlag, *cli.IntSliceFlag, *cli.Int64SliceFlag, *cli.Float64SliceFlag:
-		var arr []json.RawMessage
-		if err := json.Unmarshal(raw, &arr); err != nil {
-			return nil, err
-		}
-		strs := make([]string, 0, len(arr))
-		for _, elem := range arr {
-			var s string
-			// Try string first, then fall back to raw representation.
-			if err := json.Unmarshal(elem, &s); err != nil {
-				s = string(elem)
-			}
-			strs = append(strs, s)
-		}
-		return strs, nil
-
 	default:
+		if isSliceFlag(f) {
+			var arr []json.RawMessage
+			if err := json.Unmarshal(raw, &arr); err != nil {
+				return nil, err
+			}
+			strs := make([]string, 0, len(arr))
+			for _, elem := range arr {
+				var s string
+				// Try string first, then fall back to raw representation.
+				if err := json.Unmarshal(elem, &s); err != nil {
+					s = string(elem)
+				}
+				strs = append(strs, s)
+			}
+			return strs, nil
+		}
+
 		// Scalar: unmarshal to native type, then stringify.
 		var s string
 		if err := json.Unmarshal(raw, &s); err != nil {
